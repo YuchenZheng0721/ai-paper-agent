@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>一键闭环流程图与示例</title>
+  <style>
+    :root {
+      --ink: #202124;
+      --muted: #5f6368;
+      --line: #dadce0;
+      --paper: #ffffff;
+      --wash: #f6f8fa;
+      --accent: #0b6b5f;
+      --accent-soft: #e4f2ef;
+    }
+    body {
+      margin: 0;
+      background: var(--wash);
+      color: var(--ink);
+      font-family: Georgia, "Times New Roman", "Noto Serif SC", serif;
+      line-height: 1.72;
+    }
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 40px 22px 72px;
+      background: var(--paper);
+      min-height: 100vh;
+      box-shadow: 0 1px 18px rgba(32, 33, 36, 0.08);
+    }
+    h1, h2, h3 {
+      font-family: "Aptos", "Segoe UI", sans-serif;
+      letter-spacing: 0;
+      line-height: 1.24;
+    }
+    h1 { font-size: 34px; margin: 0 0 18px; }
+    h2 { font-size: 24px; margin: 36px 0 12px; border-top: 1px solid var(--line); padding-top: 24px; }
+    h3 { font-size: 18px; margin: 26px 0 8px; }
+    a { color: var(--accent); }
+    code {
+      background: var(--accent-soft);
+      border-radius: 4px;
+      padding: 2px 5px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 0.92em;
+    }
+    pre {
+      background: #111827;
+      color: #f9fafb;
+      padding: 16px;
+      overflow-x: auto;
+      border-radius: 6px;
+    }
+    pre code { background: transparent; color: inherit; padding: 0; }
+    blockquote {
+      margin: 18px 0;
+      padding: 10px 18px;
+      border-left: 4px solid var(--accent);
+      color: var(--muted);
+      background: var(--accent-soft);
+    }
+    table { border-collapse: collapse; width: 100%; margin: 18px 0; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; vertical-align: top; }
+    th { background: var(--wash); }
+    li { margin: 5px 0; }
+  </style>
+</head>
+<body>
+<main>
+<h1>一键闭环流程图与示例</h1>
+<h2>现在能不能一次性完成</h2>
+<p>可以。当前项目已经支持用一条命令完成从“输入研究主题”到“中文精读报告”的闭环。</p>
+<p>命令示例：</p>
+<pre><code>$env:GEMINI_API_KEY=&quot;你的 Gemini key&quot;
+$env:MINERU_TOKEN=&quot;你的 MinerU token&quot;
+python -m paper_agent.cli --config config.video_agent.toml run --date 2026-04-24 --rank-top 500 --deep-dive-k 4</code></pre>
+<p>这条命令会自动完成：</p>
+<pre><code>搜索规划
+抓论文
+入库
+排序
+精排
+日报
+PDF 解析
+深度分析
+dossier
+HTML 输出</code></pre>
+<p>其中：</p>
+<ul>
+<li><code>--rank-top 500</code>：对最多 500 篇候选论文进行全库评分。</li>
+<li><code>--deep-dive-k 4</code>：自动挑前 4 篇重点论文做 PDF 解析和深度精读。</li>
+<li><code>--skip-fetch</code>：如果已经抓过论文，可以跳过抓取，复用数据库里的候选池。</li>
+</ul>
+<h2>总流程图</h2>
+<pre><code>flowchart TD
+    A[用户输入研究主题&lt;br/&gt;例如 agent / vlm / 视频生成 + agent] --&gt; B[读取配置文件&lt;br/&gt;config.toml]
+    B --&gt; C[Gemini 搜索规划&lt;br/&gt;生成英文 query / 排除词 / 主题簇]
+    C --&gt; D[论文源抓取&lt;br/&gt;arXiv / OpenReview / Semantic Scholar]
+    D --&gt; E[SQLite 入库与去重&lt;br/&gt;保存标题 / 摘要 / PDF / venue / metadata]
+    E --&gt; F[本地粗排&lt;br/&gt;主题匹配 / 工程信号 / 证据信号 / 风险信号]
+    F --&gt; G[Gemini 精排&lt;br/&gt;研究价值 / 复现价值 / 趋势价值 / 用户匹配]
+    G --&gt; H[分数校准&lt;br/&gt;防止一堆 100 分 / 按主题交叉度设上限]
+    H --&gt; I[生成中文阅读队列]
+    I --&gt; J[生成中文日报 + HTML]
+    H --&gt; K[选择 Top K 论文]
+    K --&gt; L[下载 PDF]
+    L --&gt; M[MinerU 精准解析&lt;br/&gt;PDF -&gt; Markdown / 图片 / layout JSON]
+    M --&gt; N[Gemini 多角色中文分析&lt;br/&gt;科学家 / 工程师 / 反方审稿人 / 趋势分析师 / 教学者 / 主编]
+    N --&gt; O[生成单篇中文报告]
+    O --&gt; P[生成 dossier + HTML]
+    P --&gt; Q[完整闭环产物]</code></pre>
+<h2>模块职责图</h2>
+<pre><code>flowchart LR
+    U[用户主题] --&gt; G1[Gemini&lt;br/&gt;理解意图与扩展 query]
+    G1 --&gt; S[论文源 API&lt;br/&gt;arXiv / OpenReview / Semantic Scholar]
+    S --&gt; DB[(SQLite 数据库)]
+    DB --&gt; R1[本地粗排]
+    R1 --&gt; G2[Gemini&lt;br/&gt;精排与中文理由]
+    G2 --&gt; B[中文日报]
+    G2 --&gt; T[Top K]
+    T --&gt; PDF[PDF 下载]
+    PDF --&gt; M[MinerU&lt;br/&gt;精准解析]
+    M --&gt; G3[Gemini&lt;br/&gt;深度精读]
+    G3 --&gt; D[报告 / dossier / HTML]</code></pre>
+<h2>示例 1：输入 <code>agent</code></h2>
+<p>如果用户输入：</p>
+<pre><code>agent</code></pre>
+<p>Gemini 搜索规划不会只搜一个硬关键词 <code>agent</code>，而会扩展成更具体的研究方向，例如：</p>
+<pre><code>LLM agent
+tool-use agent
+multi-agent system
+agent memory
+agent workflow
+agent evaluation
+self-improving agent
+GUI agent
+computer-use agent
+agentic reinforcement learning
+safe agent deployment</code></pre>
+<p>系统会重点找：</p>
+<ul>
+<li>agent 架构论文</li>
+<li>工具调用论文</li>
+<li>多智能体协作论文</li>
+<li>agent 记忆与反思论文</li>
+<li>agent benchmark / evaluation</li>
+<li>agent 安全与部署论文</li>
+<li>agent 训练与自进化论文</li>
+</ul>
+<p>最后输出可能是：</p>
+<pre><code>今日必读：
+1. Tool Attention Is All You Need
+2. Autogenesis: A Self-Evolving Agent Protocol
+3. Scepsy: Serving Agentic Workflows
+4. SafeAgent</code></pre>
+<p>适合用途：</p>
+<ul>
+<li>做 agent 产品架构调研</li>
+<li>做论文分析 agent 的底层框架参考</li>
+<li>跟踪 agent 顶会趋势</li>
+</ul>
+<h2>示例 2：输入 <code>vlm</code></h2>
+<p>如果用户输入：</p>
+<pre><code>vlm</code></pre>
+<p>Gemini 会理解这是 vision-language model，不会只搜 <code>vlm</code> 三个字母，而会扩展成：</p>
+<pre><code>vision language model
+multimodal large language model
+visual instruction tuning
+multimodal reasoning
+image-text alignment
+video-language model
+visual grounding
+multimodal benchmark
+VLM hallucination
+VLM agent</code></pre>
+<p>系统会重点找：</p>
+<ul>
+<li>VLM 训练方法</li>
+<li>VLM 推理能力</li>
+<li>VLM benchmark</li>
+<li>VLM hallucination / abstention</li>
+<li>VLM 与 agent 结合</li>
+<li>视频语言模型</li>
+<li>多模态工具调用</li>
+</ul>
+<p>最后输出可能是：</p>
+<pre><code>今日必读：
+1. Knowing When Not to Answer
+2. Rethinking Reinforcement Fine-Tuning in LVLM
+3. SpatiO: Vision-Language Agents for Spatial Reasoning
+4. WorldMark: Interactive Video World Models</code></pre>
+<p>适合用途：</p>
+<ul>
+<li>做多模态方向每日跟踪</li>
+<li>找 VLM 评测和训练论文</li>
+<li>为视频/agent 产品找视觉理解能力模块</li>
+</ul>
+<h2>示例 3：输入 <code>视频生成 + agent</code></h2>
+<p>如果用户输入：</p>
+<pre><code>视频生成 + agent</code></pre>
+<p>Gemini 会扩展成更细的交叉检索计划：</p>
+<pre><code>video generation agent
+agentic video generation
+LLM video generation agent
+multi-agent video generation
+world model video generation
+text-to-video agent
+multimodal video generation agent
+tool use video generation
+video planning agent
+interactive video generation
+video generation evaluation agent
+long video generation agent</code></pre>
+<p>系统会重点找：</p>
+<ul>
+<li>agentic video generation</li>
+<li>video world model</li>
+<li>多智能体视频生成</li>
+<li>视频生成评测 agent</li>
+<li>长视频记忆与纠错</li>
+<li>文本到可执行事件图</li>
+<li>工具约束视频规划</li>
+</ul>
+<p>本次真实运行的结果包括：</p>
+<pre><code>1. IMPACT-CYCLE
+2. Agentic Video Generation
+3. Video Action Differencing
+4. ABot-PhysWorld
+5. WorldMark
+6. MultiWorld</code></pre>
+<p>其中已经完成深度闭环的论文：</p>
+<pre><code>runs_video_agent/reports/arxiv_2604.10383v1.md
+runs_video_agent/reports/arxiv_2604.20136v1.md
+runs_video_agent/reports/openreview_3bcN6xlO6f.md
+runs_video_agent/reports/arxiv_2603.23376v2.md</code></pre>
+<h2>示例 4：输入 <code>LLM agent for paper reading</code></h2>
+<p>如果用户输入：</p>
+<pre><code>LLM agent for paper reading</code></pre>
+<p>Gemini 可能扩展为：</p>
+<pre><code>scientific paper analysis agent
+literature review agent
+research assistant agent
+paper summarization benchmark
+scientific claim verification
+citation-aware summarization
+LLM peer review agent
+multi-agent scientific discovery
+research workflow automation</code></pre>
+<p>系统会重点找：</p>
+<ul>
+<li>自动文献综述</li>
+<li>论文总结 benchmark</li>
+<li>科学 claim verification</li>
+<li>LLM peer review</li>
+<li>多智能体科研工作流</li>
+<li>citation-aware RAG</li>
+<li>research assistant agent</li>
+</ul>
+<p>适合用途：</p>
+<ul>
+<li>直接服务你这个产品本身</li>
+<li>找可投稿 ACL / EMNLP 的研究切入点</li>
+<li>积累训练数据和评测任务</li>
+</ul>
+<h2>一键闭环的产物</h2>
+<p>一次完整运行后，主要产物在：</p>
+<pre><code>runs_video_agent/search_plans/
+  Gemini 生成的搜索计划
+
+runs_video_agent/briefs/
+  每日中文日报和 HTML
+
+runs_video_agent/parsed/
+  MinerU 解析后的论文 Markdown、图片和 layout JSON
+
+runs_video_agent/reports/
+  Gemini 深度中文分析报告
+
+runs_video_agent/dossiers/
+  单篇论文完整 dossier 和 HTML
+
+runs_video_agent/papers.sqlite
+  论文库、分数、解析状态、分析记录、反馈</code></pre>
+<h2>目前的一键闭环成熟度</h2>
+<p>已经能自动完成：</p>
+<pre><code>主题理解
+query 扩展
+论文抓取
+去重入库
+本地粗排
+Gemini 精排
+中文日报
+PDF 解析
+中文深度分析
+dossier 输出
+HTML 输出</code></pre>
+<p>还建议继续增强：</p>
+<pre><code>失败任务自动重试
+外部 API 超时恢复
+Web UI
+定时任务
+用户反馈驱动个性化排序
+ACL / CVF / OpenReview 官方接收状态识别
+多模型交叉审稿</code></pre>
+<p>现在它已经从“Codex 帮你手动跑”变成了“产品 CLI 自己能闭环跑”。下一步应该做的是稳定性、界面和个性化。</p>
+</main>
+</body>
+</html>

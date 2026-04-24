@@ -1,0 +1,14 @@
+[project]
+name = "ai-paper-agent"
+version = "0.1.0"
+description = "Research intelligence agent for discovering, parsing, judging, and packaging AI papers."
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.31.0",
+]
+
+[project.scripts]
+paper-agent = "paper_agent.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

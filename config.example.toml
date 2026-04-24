@@ -1,0 +1,85 @@
+[agent]
+name = "AI Paper Radar"
+workspace = "runs"
+timezone = "Asia/Shanghai"
+language = "zh-CN"
+
+[profile]
+audience = ["researcher", "engineer", "creator"]
+topics = [
+  "large language model agents",
+  "reasoning",
+  "tool use",
+  "retrieval augmented generation",
+  "long context",
+  "multimodal generation",
+]
+negative_topics = [
+  "pure benchmark leaderboard without method",
+  "survey only",
+]
+favorite_authors = []
+favorite_institutions = []
+
+[sources.arxiv]
+enabled = true
+categories = ["cs.AI", "cs.CL", "cs.CV", "cs.LG", "cs.RO"]
+max_results = 80
+days_back = 2
+
+[sources.openreview]
+enabled = true
+venues = [
+  "ICLR.cc/2026/Conference",
+  "NeurIPS.cc/2025/Conference",
+]
+max_results = 80
+
+[sources.semantic_scholar]
+enabled = true
+api_key_env = "SEMANTIC_SCHOLAR_API_KEY"
+
+[parser]
+mode = "mineru_precision"
+mineru_token_env = "MINERU_TOKEN"
+output_dir = "parsed"
+model_version = "vlm"
+enable_formula = true
+enable_table = true
+language = "en"
+poll_seconds = 5
+timeout_seconds = 600
+
+[llm]
+provider = "gemini"
+model = "gemini-2.5-flash"
+api_key_env = "GEMINI_API_KEY"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+temperature = 0.2
+max_output_tokens = 6000
+output_language = "zh-CN"
+
+[search]
+llm_planning_enabled = true
+llm_provider = "gemini"
+llm_model = "gemini-2.5-flash"
+max_queries = 18
+llm_temperature = 0.2
+llm_max_output_tokens = 4000
+
+[ranking]
+top_k = 10
+deep_dive_k = 3
+must_read_threshold = 75
+skim_threshold = 55
+llm_rerank_enabled = true
+llm_provider = "gemini"
+llm_model = "gemini-2.5-flash"
+llm_rerank_k = 30
+llm_batch_size = 8
+llm_temperature = 0.1
+llm_max_output_tokens = 12000
+
+[delivery]
+output_dir = "briefs"
+formats = ["markdown", "html"]

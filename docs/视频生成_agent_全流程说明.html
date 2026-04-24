@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>视频生成 + Agent 全流程说明</title>
+  <style>
+    :root {
+      --ink: #202124;
+      --muted: #5f6368;
+      --line: #dadce0;
+      --paper: #ffffff;
+      --wash: #f6f8fa;
+      --accent: #0b6b5f;
+      --accent-soft: #e4f2ef;
+    }
+    body {
+      margin: 0;
+      background: var(--wash);
+      color: var(--ink);
+      font-family: Georgia, "Times New Roman", "Noto Serif SC", serif;
+      line-height: 1.72;
+    }
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 40px 22px 72px;
+      background: var(--paper);
+      min-height: 100vh;
+      box-shadow: 0 1px 18px rgba(32, 33, 36, 0.08);
+    }
+    h1, h2, h3 {
+      font-family: "Aptos", "Segoe UI", sans-serif;
+      letter-spacing: 0;
+      line-height: 1.24;
+    }
+    h1 { font-size: 34px; margin: 0 0 18px; }
+    h2 { font-size: 24px; margin: 36px 0 12px; border-top: 1px solid var(--line); padding-top: 24px; }
+    h3 { font-size: 18px; margin: 26px 0 8px; }
+    a { color: var(--accent); }
+    code {
+      background: var(--accent-soft);
+      border-radius: 4px;
+      padding: 2px 5px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 0.92em;
+    }
+    pre {
+      background: #111827;
+      color: #f9fafb;
+      padding: 16px;
+      overflow-x: auto;
+      border-radius: 6px;
+    }
+    pre code { background: transparent; color: inherit; padding: 0; }
+    blockquote {
+      margin: 18px 0;
+      padding: 10px 18px;
+      border-left: 4px solid var(--accent);
+      color: var(--muted);
+      background: var(--accent-soft);
+    }
+    table { border-collapse: collapse; width: 100%; margin: 18px 0; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; vertical-align: top; }
+    th { background: var(--wash); }
+    li { margin: 5px 0; }
+  </style>
+</head>
+<body>
+<main>
+<h1>视频生成 + Agent 全流程说明</h1>
+<p>这份文档解释当前产品已经能实现的完整流程：从你输入“视频生成和 agent”这个主题开始，到最终得到中文论文日报、顶会优先清单、单篇精读报告。</p>
+<h2>一句话版本</h2>
+<p>你输入一个研究主题，比如：</p>
+<pre><code>视频生成 + agent</code></pre>
+<p>系统会自动：</p>
+<pre><code>配置主题
+  -&gt; 抓 arXiv / OpenReview / Semantic Scholar
+  -&gt; 排序
+  -&gt; 生成中文阅读队列
+  -&gt; 生成中文日报和 HTML
+  -&gt; 挑重点论文用 MinerU 精准解析 PDF
+  -&gt; 用 Gemini 做中文多角色深度分析
+  -&gt; 生成中文单篇报告和 dossier</code></pre>
+<h2>哪些是 Gemini 生成的</h2>
+<p>不是所有东西都是 Gemini 生成的。</p>
+<p>当前系统分工是：</p>
+<pre><code>本地 Python 代码
+  负责配置、抓取、排序、下载、数据库、日报模板、HTML 转换、队列、dossier。
+
+论文源 API
+  arXiv / OpenReview / Semantic Scholar 负责返回论文元数据、摘要、PDF 链接。
+
+MinerU API
+  负责把 PDF 精准解析成 Markdown、图片、layout JSON、content list。
+
+Gemini API
+  只在运行 analyze 时负责多角色深度分析和最终研究报告。
+
+Codex
+  当前负责帮你开发、运行、调试、解释结果。</code></pre>
+<p>所以：</p>
+<pre><code>fetch / rank / queue / brief
+  主要是本地代码 + 论文源 API，不用 Gemini。
+
+parse
+  用 MinerU，不用 Gemini。
+
+analyze
+  用 Gemini。
+
+paper
+  汇总已有结果，主要是本地代码。</code></pre>
+<h2>当前视频生成 + Agent 配置</h2>
+<p>配置文件：</p>
+<pre><code>config.video_agent.toml</code></pre>
+<p>主题包含：</p>
+<pre><code>video generation agent
+text-to-video generation
+world model video generation
+multimodal agent
+video generation evaluation
+video in-context learning
+agentic video generation
+tool use agent
+multi-agent systems
+LLM agents</code></pre>
+<p>工作区：</p>
+<pre><code>runs_video_agent/</code></pre>
+<h2>第 1 步：检查系统</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml doctor</code></pre>
+<p>作用：</p>
+<pre><code>检查配置文件
+检查数据库
+检查 MinerU token
+检查 Gemini key
+检查论文源开关
+给出下一步建议</code></pre>
+<p>输出是中文诊断报告。</p>
+<h2>第 2 步：抓论文</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml fetch</code></pre>
+<p>当前这轮结果：</p>
+<pre><code>抓取候选：480 篇</code></pre>
+<p>它会从这些地方抓：</p>
+<pre><code>arXiv
+OpenReview
+Semantic Scholar</code></pre>
+<p>抓到的信息包括：</p>
+<pre><code>标题
+摘要
+作者
+来源
+PDF 链接
+会议/venue
+分类
+原始 metadata</code></pre>
+<p>这些会进入 SQLite：</p>
+<pre><code>runs_video_agent/papers.sqlite</code></pre>
+<h2>第 3 步：排序</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml rank --top 100</code></pre>
+<p>排序信号包括：</p>
+<pre><code>主题匹配
+证据信号
+工程信号
+风险信号
+趋势相关性
+PDF/code/source 可用性</code></pre>
+<p>输出的优先级会显示为中文：</p>
+<pre><code>必读
+值得略读
+归档
+忽略</code></pre>
+<h2>第 4 步：查看中文阅读队列</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml queue --top 15</code></pre>
+<p>本轮 Top 结果包括：</p>
+<pre><code>MultiWorld: Scalable Multi-Agent Multi-View Video World Models
+Tool Attention Is All You Need
+Agentic AI for Personalized Physiotherapy
+IMPACT-CYCLE</code></pre>
+<p>队列会告诉你：</p>
+<pre><code>分数
+优先级
+paper id
+下一步是解析分析还是归档
+论文链接</code></pre>
+<h2>第 5 步：生成中文日报</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml brief --date 2026-04-24 --top 15</code></pre>
+<p>输出：</p>
+<pre><code>runs_video_agent/briefs/daily_brief_2026-04-24.md
+runs_video_agent/briefs/daily_brief_2026-04-24.html</code></pre>
+<p>日报内容包括：</p>
+<pre><code>编辑判断
+必读
+值得略读
+归档 / 暂不优先
+趋势信号</code></pre>
+<p>这是本地代码生成的中文模板，不需要 Gemini。</p>
+<h2>第 6 步：结合顶会来源做优先清单</h2>
+<p>我额外联网核验了顶会/官方来源，并写了：</p>
+<pre><code>runs_video_agent/视频生成_agent_顶会优先清单_2026-04-24.md
+runs_video_agent/视频生成_agent_顶会优先清单_2026-04-24.html</code></pre>
+<p>里面优先推荐：</p>
+<pre><code>PresentAgent
+  EMNLP 2025 Demo
+
+Video In-context Learning
+  ICLR 2025 Poster
+
+Generative Video Propagation
+  CVPR 2025
+
+VF-Eval
+  ACL 2025 Long Paper
+
+VidCapBench
+  Findings of ACL 2025
+
+VideoGen-Eval
+  Agent-based video generation evaluation</code></pre>
+<p>这一步目前是 Codex 辅助联网查证后写入的，不是自动管线完全生成。后续可以把 ACL Anthology / CVF / OpenReview 官方源接进代码。</p>
+<h2>第 7 步：MinerU 精准解析重点论文</h2>
+<p>命令示例：</p>
+<pre><code>$env:MINERU_TOKEN=&quot;你的 MinerU token&quot;
+py -m paper_agent.cli --config config.video_agent.toml parse --paper-id &quot;arxiv:2604.18564v2&quot;</code></pre>
+<p>输出：</p>
+<pre><code>runs_video_agent/pdfs/
+runs_video_agent/parsed/&lt;paper_id&gt;/full.md
+runs_video_agent/parsed/&lt;paper_id&gt;/images/
+runs_video_agent/parsed/&lt;paper_id&gt;/layout.json
+runs_video_agent/parsed/&lt;paper_id&gt;/content_list_v2.json</code></pre>
+<p>这一步使用 MinerU，不使用 Gemini。</p>
+<h2>第 8 步：Gemini 中文多角色分析</h2>
+<p>命令示例：</p>
+<pre><code>$env:GEMINI_API_KEY=&quot;你的 Gemini key&quot;
+py -m paper_agent.cli --config config.video_agent.toml analyze --paper-id &quot;arxiv:2604.18564v2&quot;</code></pre>
+<p>Gemini 会扮演多个中文角色：</p>
+<pre><code>科学贡献审查
+工程复现审查
+反方审稿
+趋势判断
+教学解释
+主编综合</code></pre>
+<p>最终报告结构：</p>
+<pre><code>一句话结论
+为什么今天值得读
+方法 5 步
+证据核查
+复现卡片
+反方审稿意见
+趋势位置
+适合谁读
+下一步行动</code></pre>
+<p>这一步是真正调用 Gemini API。</p>
+<h2>第 9 步：生成单篇中文 dossier</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml paper --paper-id &quot;arxiv:2604.18564v2&quot;</code></pre>
+<p>输出：</p>
+<pre><code>runs_video_agent/dossiers/&lt;paper_id&gt;_dossier.md
+runs_video_agent/dossiers/&lt;paper_id&gt;_dossier.html</code></pre>
+<p>dossier 会汇总：</p>
+<pre><code>论文身份
+产品判断
+摘要
+解析状态
+多角色分析
+产物
+反馈记忆
+建议下一步</code></pre>
+<p>这一步主要是本地代码汇总。</p>
+<h2>第 10 步：记录你的偏好</h2>
+<p>命令：</p>
+<pre><code>py -m paper_agent.cli --config config.video_agent.toml feedback `
+  --paper-id &quot;arxiv:2604.18564v2&quot; `
+  --signal more-like-this `
+  --note &quot;视频世界模型和多智能体结合，后续多推荐&quot;</code></pre>
+<p>反馈会进入：</p>
+<pre><code>runs_video_agent/papers.sqlite</code></pre>
+<p>后续可以用于训练个性化排序器。</p>
+<h2>目前能实现的完整闭环</h2>
+<p>当前已经能实现：</p>
+<pre><code>中文主题配置
+  -&gt; 自动抓论文
+  -&gt; 自动排序
+  -&gt; 中文阅读队列
+  -&gt; 中文日报 + HTML
+  -&gt; 顶会优先清单
+  -&gt; MinerU 精准解析
+  -&gt; Gemini 中文多角色分析
+  -&gt; 中文 dossier + HTML
+  -&gt; 用户反馈记录</code></pre>
+<h2>当前还不是完全自动的部分</h2>
+<p>这些目前还需要继续产品化：</p>
+<pre><code>ACL Anthology / CVF / OpenReview 顶会官方源的专门爬取器
+自动识别“顶会已接收”而不只是 arXiv 候选
+自动把 PresentAgent / VF-Eval 等外部官方论文加入数据库
+自动按会议层级加权排序
+自动输出 slides / 播客 / 视频讲解</code></pre>
+<p>但基础管线已经跑通了。</p>
+</main>
+</body>
+</html>

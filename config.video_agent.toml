@@ -1,0 +1,91 @@
+[agent]
+name = "视频生成与 Agent 论文雷达"
+workspace = "runs_video_agent"
+timezone = "Asia/Shanghai"
+language = "zh-CN"
+
+[profile]
+audience = ["researcher", "engineer", "creator"]
+topics = [
+  "video generation agent",
+  "text-to-video generation",
+  "world model video generation",
+  "multimodal agent",
+  "video generation evaluation",
+  "video in-context learning",
+  "agentic video generation",
+  "tool use agent",
+  "multi-agent systems",
+  "LLM agents",
+]
+negative_topics = [
+  "medical video only",
+  "surveillance only",
+  "pure dataset without method",
+]
+favorite_authors = []
+favorite_institutions = []
+
+[sources.arxiv]
+enabled = true
+categories = ["cs.CV", "cs.AI", "cs.LG", "cs.CL", "cs.MM", "cs.RO"]
+max_results = 120
+days_back = 90
+
+[sources.openreview]
+enabled = true
+venues = [
+  "ICLR.cc/2025/Conference",
+  "ICLR.cc/2026/Conference",
+  "NeurIPS.cc/2025/Conference",
+]
+max_results = 120
+
+[sources.semantic_scholar]
+enabled = true
+api_key_env = "SEMANTIC_SCHOLAR_API_KEY"
+
+[parser]
+mode = "mineru_precision"
+mineru_token_env = "MINERU_TOKEN"
+output_dir = "parsed"
+model_version = "vlm"
+enable_formula = true
+enable_table = true
+language = "en"
+poll_seconds = 5
+timeout_seconds = 600
+
+[llm]
+provider = "gemini"
+model = "gemini-2.5-flash"
+api_key_env = "GEMINI_API_KEY"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+temperature = 0.2
+max_output_tokens = 6000
+output_language = "zh-CN"
+
+[search]
+llm_planning_enabled = true
+llm_provider = "gemini"
+llm_model = "gemini-2.5-flash"
+max_queries = 18
+llm_temperature = 0.2
+llm_max_output_tokens = 4000
+
+[ranking]
+top_k = 15
+deep_dive_k = 5
+must_read_threshold = 75
+skim_threshold = 52
+llm_rerank_enabled = true
+llm_provider = "gemini"
+llm_model = "gemini-2.5-flash"
+llm_rerank_k = 40
+llm_batch_size = 8
+llm_temperature = 0.1
+llm_max_output_tokens = 12000
+
+[delivery]
+output_dir = "briefs"
+formats = ["markdown", "html"]
