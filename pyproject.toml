@@ -7,6 +7,11 @@ dependencies = [
   "requests>=2.31.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+
 [project.scripts]
 paper-agent = "paper_agent.cli:main"
 

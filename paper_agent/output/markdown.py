@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ..models import Paper, PaperScore
 from ..storage import PaperStore
+from ..recommend import select_topk
 
 
 def write_daily_brief(
@@ -14,11 +15,14 @@ def write_daily_brief(
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"daily_brief_{date}.md"
+    topk_section = _topk_section(store, date)
     must = [(p, s) for p, s in ranked if s and s.priority == "Must Read"]
     skim = [(p, s) for p, s in ranked if s and s.priority == "Worth Skimming"]
     archive = [(p, s) for p, s in ranked if not s or s.priority not in {"Must Read", "Worth Skimming"}]
     lines = [
         f"# AI 论文简报 - {date}",
+        "",
+        *topk_section,
         "",
         "## 编辑判断",
         "",
@@ -45,6 +49,35 @@ def write_daily_brief(
     for paper, _ in ranked:
         store.add_artifact(paper.paper_id, "daily_brief", path)
     return path
+
+
+def _topk_section(store: PaperStore, run_date: str) -> list[str]:
+    items = store.list_recommendations(run_date, limit=10)
+    if not items:
+        # Fallback: compute if possible (requires config; we don't have it here), so just show empty.
+        return ["## 🔥 Top-10 可复现高价值推荐", "", "（尚未生成 Top-K 推荐：请运行 `paper-agent topk --date ...` 或执行 `run`。）"]
+    lines = ["## 🔥 Top-10 可复现高价值推荐", ""]
+    for item in items:
+        paper_id = str(item.get("paper_id") or "")
+        paper = store.get_paper(paper_id)
+        if not paper:
+            continue
+        value = float(item.get("value_score") or 0.0)
+        ease = float(item.get("ease_score") or 0.0)
+        reasons = item.get("reasons") or []
+        reason_text = "; ".join(str(x) for x in (reasons[:2] if isinstance(reasons, list) else []))
+        lines.extend(
+            [
+                f"### {int(item.get('rank') or 0)}. {paper.title}",
+                "",
+                f"- 价值分：`{value:.1f}`；易复现分：`{ease:.1f}`",
+                f"- 理由：{reason_text or '—'}",
+                f"- 论文页：{paper.source_url or 'not found'}",
+                f"- 代码：{paper.code_url or 'not found'}",
+                "",
+            ]
+        )
+    return lines
 
 
 def _paper_lines(items: list[tuple[Paper, PaperScore | None]]) -> list[str]:

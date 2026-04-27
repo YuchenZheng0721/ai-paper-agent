@@ -23,13 +23,17 @@ def _render(store: PaperStore, workspace: Path, output_dir: Path) -> str:
     stats = store.stats()
     ranked = store.list_ranked(60)
     deep_dives = _deep_dives(store, ranked, workspace)
+    topk = store.list_recommendations(str(_latest_date_from_artifacts(store) or ""))
     plan = _load_search_plan(workspace)
     queue_cards = "\n".join(_paper_card(paper, score, idx, workspace, output_dir) for idx, (paper, score) in enumerate(ranked[:24], 1))
     dive_cards = "\n".join(_dive_card(item, workspace, output_dir) for item in deep_dives)
+    topk_cards = "\n".join(_topk_card(store, item, workspace, output_dir) for item in topk)
     query_chips = "\n".join(f"<span>{html.escape(query)}</span>" for query in _list(plan.get("search_queries"))[:18])
     intent = html.escape(str(plan.get("user_intent") or "暂无搜索计划。"))
     must = sum(1 for _, score in ranked if score and score.priority == "Must Read")
     skim = sum(1 for _, score in ranked if score and score.priority == "Worth Skimming")
+    triage_selected = stats.get("triage_deep_dive", 0) + stats.get("triage_sample", 0)
+    triage_skipped = stats.get("triage_skip", 0)
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -91,11 +95,12 @@ def _render(store: PaperStore, workspace: Path, output_dir: Path) -> str:
       <div class="actions"><a class="button" href="{_href(workspace / 'briefs' / 'daily_brief_2026-04-24.html', output_dir)}">打开日报</a><a class="button" href="{_href(workspace / '试跑_agent_视频生成_完整流程结果_2026-04-24.html', output_dir)}">试跑总结</a><a class="button primary" href="#deep">查看精读</a></div>
     </nav>
     <section class="hero"><div class="intro"><h2>从一条研究兴趣，到一组可执行的精读判断。</h2><p>这里汇总 Gemini 搜索规划、论文队列、精排分数、MinerU 解析状态和中文深度报告。目标不是堆论文，而是让你每天知道先读什么、为什么读、下一步怎么用。</p></div><div class="runbox"><h3>一键闭环命令</h3><div class="command">python -m paper_agent.cli --config config.video_agent.toml run --date 2026-04-24 --rank-top 500 --deep-dive-k 4</div></div></section>
-    <section class="stats"><div class="stat"><b>{stats.get("papers", 0)}</b><span>论文候选</span></div><div class="stat"><b>{stats.get("scored", 0)}</b><span>已评分</span></div><div class="stat"><b>{stats.get("must_read", 0)}</b><span>必读</span></div><div class="stat"><b>{stats.get("worth_skimming", 0)}</b><span>值得略读</span></div><div class="stat"><b>{stats.get("parsed", 0)}</b><span>已解析</span></div><div class="stat"><b>{stats.get("role_analyses", 0)}</b><span>角色分析</span></div></section>
+    <section class="stats"><div class="stat"><b>{stats.get("papers", 0)}</b><span>论文候选</span></div><div class="stat"><b>{stats.get("scored", 0)}</b><span>已评分</span></div><div class="stat"><b>{stats.get("must_read", 0)}</b><span>必读</span></div><div class="stat"><b>{stats.get("worth_skimming", 0)}</b><span>值得略读</span></div><div class="stat"><b>{triage_selected}</b><span>Triage 选入深挖</span></div><div class="stat"><b>{triage_skipped}</b><span>Triage 跳过</span></div></section>
     <div class="layout">
       <aside class="side"><h3>Gemini 搜索意图</h3><div class="intent">{intent}</div><div class="chips">{query_chips}</div></aside>
       <main>
         <section class="section"><div class="toolbar"><div><h3>阅读队列</h3><div class="meta">当前展示前 24 篇，含 {must} 篇必读、{skim} 篇值得略读</div></div><div class="tabs"><button class="tab active" data-filter="all">全部</button><button class="tab" data-filter="Must Read">必读</button><button class="tab" data-filter="Worth Skimming">值得略读</button></div><input class="search" id="search" placeholder="搜索标题、来源、理由"></div><div class="paper-grid" id="papers">{queue_cards}</div></section>
+        <section class="section" id="topk"><h3>🔥 Top-10 可复现高价值推荐</h3><div class="dive-list">{topk_cards or '<div class="dive">尚未生成 Top-K 推荐（请运行 `paper-agent topk --date ...` 或执行 `run`）。</div>'}</div></section>
         <section class="section" id="deep"><h3>已完成精读</h3><div class="dive-list">{dive_cards or '<div class="dive">还没有完成精读报告。</div>'}</div></section>
         <section class="section"><h3>常用入口</h3><div class="files">{_recent_links(workspace, output_dir)}</div></section>
       </main>
@@ -160,6 +165,36 @@ def _dive_card(item: dict[str, object], workspace: Path, output_dir: Path) -> st
         for fig in item.get("figures", [])[:2]
     )
     return f"""<article class="dive"><div class="meta">{html.escape(score_text)} · {html.escape(paper.paper_id)}</div><h4>{html.escape(paper.title)}</h4>{figure_html}<div class="preview">{html.escape(str(item.get("preview") or "暂无预览。"))}</div><div class="links">{''.join(link for link in links if link)}</div></article>"""
+
+
+def _topk_card(store: PaperStore, item: dict[str, object], workspace: Path, output_dir: Path) -> str:
+    paper_id = str(item.get("paper_id") or "")
+    paper = store.get_paper(paper_id)
+    if not paper:
+        return ""
+    rank = int(item.get("rank") or 0)
+    value_score = float(item.get("value_score") or 0.0)
+    ease_score = float(item.get("ease_score") or 0.0)
+    reasons = item.get("reasons") or []
+    reason_text = "；".join(str(x) for x in (reasons[:2] if isinstance(reasons, list) else []))
+    dossier_html = workspace / "dossiers" / f"{_safe_id(paper.paper_id)}_dossier.html"
+    links = [
+        f'<a href="{html.escape(paper.source_url)}">论文页</a>' if paper.source_url else "",
+        f'<a href="{html.escape(paper.code_url)}">代码</a>' if paper.code_url else "",
+        _local_link("Dossier", dossier_html, output_dir),
+    ]
+    return f"""<article class="dive"><div class="meta">#{rank} · 价值 {value_score:.1f} · 易复现 {ease_score:.1f}</div><h4>{html.escape(paper.title)}</h4><div class="preview">{html.escape(reason_text or '—')}</div><div class="links">{''.join(link for link in links if link)}</div></article>"""
+
+
+def _latest_date_from_artifacts(store: PaperStore) -> str | None:
+    # Heuristic: use newest daily_brief artifact path to infer date.
+    artifacts = store.list_artifacts("daily")
+    for item in artifacts:
+        path = str(item.get("path") or "")
+        if "daily_brief_" in path:
+            name = path.split("daily_brief_", 1)[-1]
+            return name.split(".", 1)[0]
+    return None
 
 
 def _recent_links(workspace: Path, output_dir: Path) -> str:

@@ -84,3 +84,30 @@ class PaperCore:
     reproduction_plan: list[str]
     open_questions: list[str]
     created_at: str = field(default_factory=utc_now_iso)
+
+
+@dataclass(slots=True)
+class TriageDecision:
+    paper_id: str
+    decision: str  # deep_dive | skip | sample
+    score: float = 0.0
+    reasons: list[str] = field(default_factory=list)
+    judge_provider: str = ""
+    judge_model: str = ""
+    judge_verdict: str = ""
+    created_at: str = field(default_factory=utc_now_iso)
+
+
+@dataclass(slots=True)
+class ReproAssessment:
+    paper_id: str
+    code_risk: float = 3.0
+    data_risk: float = 3.0
+    compute_risk: float = 3.0
+    deps_risk: float = 3.0
+    overall_risk: float = 3.0
+    risk_score: float = 60.0  # 0-100, higher = harder / riskier
+    ease_score: float = 40.0  # 0-100, higher = easier
+    reasons: list[str] = field(default_factory=list)
+    evidence: dict[str, Any] = field(default_factory=dict)
+    created_at: str = field(default_factory=utc_now_iso)

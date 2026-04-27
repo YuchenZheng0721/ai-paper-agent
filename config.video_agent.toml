@@ -86,6 +86,18 @@ llm_batch_size = 8
 llm_temperature = 0.1
 llm_max_output_tokens = 12000
 
+[triage]
+deep_dive_budget = 5
+enter_threshold = 70
+skip_threshold = 50
+abstract_min_chars = 200
+explore_rate = 0.05
+gray_zone_llm_enabled = true
+judge_provider = "gemini"
+judge_model = "gemini-2.5-flash"
+judge_temperature = 0.1
+judge_max_output_tokens = 700
+
 [delivery]
 output_dir = "briefs"
 formats = ["markdown", "html"]

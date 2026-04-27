@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Iterable
 
-from .models import Paper, PaperScore, ParsedPaper, RoleAnalysis, utc_now_iso
+from .models import Paper, PaperScore, ParsedPaper, ReproAssessment, RoleAnalysis, TriageDecision, utc_now_iso
 
 
 class PaperStore:
@@ -92,6 +92,44 @@ class PaperStore:
               note text,
               created_at text
             );
+
+            create table if not exists triage (
+              paper_id text primary key,
+              decision text not null,
+              score real,
+              reasons_json text,
+              judge_provider text,
+              judge_model text,
+              judge_verdict text,
+              created_at text
+            );
+
+            create table if not exists repro (
+              paper_id text primary key,
+              code_risk real,
+              data_risk real,
+              compute_risk real,
+              deps_risk real,
+              overall_risk real,
+              risk_score real,
+              ease_score real,
+              reasons_json text,
+              evidence_json text,
+              created_at text
+            );
+
+            create table if not exists recommendations (
+              id integer primary key autoincrement,
+              run_date text,
+              paper_id text,
+              rank integer,
+              rank_score real,
+              value_score real,
+              ease_score real,
+              risk_score real,
+              reasons_json text,
+              created_at text
+            );
             """
         )
         self.conn.commit()
@@ -165,10 +203,166 @@ class PaperStore:
             "role_analyses": count("select count(*) from role_analysis"),
             "artifacts": count("select count(*) from artifacts"),
             "feedback": count("select count(*) from feedback"),
+            "triage": count("select count(*) from triage"),
+            "triage_deep_dive": count("select count(*) from triage where decision = 'deep_dive'"),
+            "triage_skip": count("select count(*) from triage where decision = 'skip'"),
+            "triage_sample": count("select count(*) from triage where decision = 'sample'"),
+            "repro": count("select count(*) from repro"),
+            "recommendations": count("select count(*) from recommendations"),
             "with_pdf": count("select count(*) from papers where pdf_url != ''"),
             "must_read": count("select count(*) from scores where priority = 'Must Read'"),
             "worth_skimming": count("select count(*) from scores where priority = 'Worth Skimming'"),
         }
+
+    def upsert_recommendations(self, run_date: str, items: list[dict[str, object]]) -> None:
+        # Simplest idempotency: delete then insert.
+        self.conn.execute("delete from recommendations where run_date = ?", (run_date,))
+        for item in items:
+            self.conn.execute(
+                """
+                insert into recommendations (
+                  run_date, paper_id, rank, rank_score, value_score, ease_score, risk_score,
+                  reasons_json, created_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    run_date,
+                    str(item.get("paper_id") or ""),
+                    int(item.get("rank") or 0),
+                    float(item.get("rank_score") or 0.0),
+                    float(item.get("value_score") or 0.0),
+                    float(item.get("ease_score") or 0.0),
+                    float(item.get("risk_score") or 0.0),
+                    json.dumps(item.get("reasons") or [], ensure_ascii=False),
+                    utc_now_iso(),
+                ),
+            )
+        self.conn.commit()
+
+    def list_recommendations(self, run_date: str, limit: int = 10) -> list[dict[str, object]]:
+        rows = self.conn.execute(
+            """
+            select run_date, paper_id, rank, rank_score, value_score, ease_score, risk_score, reasons_json, created_at
+            from recommendations
+            where run_date = ?
+            order by rank asc
+            limit ?
+            """,
+            (run_date, limit),
+        ).fetchall()
+        out: list[dict[str, object]] = []
+        for row in rows:
+            out.append(
+                {
+                    "run_date": row["run_date"],
+                    "paper_id": row["paper_id"],
+                    "rank": row["rank"],
+                    "rank_score": row["rank_score"] or 0.0,
+                    "value_score": row["value_score"] or 0.0,
+                    "ease_score": row["ease_score"] or 0.0,
+                    "risk_score": row["risk_score"] or 0.0,
+                    "reasons": json.loads(row["reasons_json"] or "[]"),
+                    "created_at": row["created_at"] or "",
+                }
+            )
+        return out
+
+    def upsert_triage(self, item: TriageDecision) -> None:
+        self.conn.execute(
+            """
+            insert into triage (
+              paper_id, decision, score, reasons_json,
+              judge_provider, judge_model, judge_verdict, created_at
+            ) values (?, ?, ?, ?, ?, ?, ?, ?)
+            on conflict(paper_id) do update set
+              decision=excluded.decision,
+              score=excluded.score,
+              reasons_json=excluded.reasons_json,
+              judge_provider=excluded.judge_provider,
+              judge_model=excluded.judge_model,
+              judge_verdict=excluded.judge_verdict,
+              created_at=excluded.created_at
+            """,
+            (
+                item.paper_id,
+                item.decision,
+                item.score,
+                json.dumps(item.reasons, ensure_ascii=False),
+                item.judge_provider,
+                item.judge_model,
+                item.judge_verdict,
+                item.created_at,
+            ),
+        )
+        self.conn.commit()
+
+    def get_triage(self, paper_id: str) -> TriageDecision | None:
+        row = self.conn.execute("select * from triage where paper_id = ?", (paper_id,)).fetchone()
+        if not row:
+            return None
+        return TriageDecision(
+            paper_id=row["paper_id"],
+            decision=row["decision"],
+            score=float(row["score"] or 0.0),
+            reasons=json.loads(row["reasons_json"] or "[]"),
+            judge_provider=row["judge_provider"] or "",
+            judge_model=row["judge_model"] or "",
+            judge_verdict=row["judge_verdict"] or "",
+            created_at=row["created_at"] or utc_now_iso(),
+        )
+
+    def upsert_repro(self, item: ReproAssessment) -> None:
+        self.conn.execute(
+            """
+            insert into repro (
+              paper_id, code_risk, data_risk, compute_risk, deps_risk, overall_risk,
+              risk_score, ease_score, reasons_json, evidence_json, created_at
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            on conflict(paper_id) do update set
+              code_risk=excluded.code_risk,
+              data_risk=excluded.data_risk,
+              compute_risk=excluded.compute_risk,
+              deps_risk=excluded.deps_risk,
+              overall_risk=excluded.overall_risk,
+              risk_score=excluded.risk_score,
+              ease_score=excluded.ease_score,
+              reasons_json=excluded.reasons_json,
+              evidence_json=excluded.evidence_json,
+              created_at=excluded.created_at
+            """,
+            (
+                item.paper_id,
+                item.code_risk,
+                item.data_risk,
+                item.compute_risk,
+                item.deps_risk,
+                item.overall_risk,
+                item.risk_score,
+                item.ease_score,
+                json.dumps(item.reasons, ensure_ascii=False),
+                json.dumps(item.evidence, ensure_ascii=False),
+                item.created_at,
+            ),
+        )
+        self.conn.commit()
+
+    def get_repro(self, paper_id: str) -> ReproAssessment | None:
+        row = self.conn.execute("select * from repro where paper_id = ?", (paper_id,)).fetchone()
+        if not row:
+            return None
+        return ReproAssessment(
+            paper_id=row["paper_id"],
+            code_risk=float(row["code_risk"] or 0.0),
+            data_risk=float(row["data_risk"] or 0.0),
+            compute_risk=float(row["compute_risk"] or 0.0),
+            deps_risk=float(row["deps_risk"] or 0.0),
+            overall_risk=float(row["overall_risk"] or 0.0),
+            risk_score=float(row["risk_score"] or 0.0),
+            ease_score=float(row["ease_score"] or 0.0),
+            reasons=json.loads(row["reasons_json"] or "[]"),
+            evidence=json.loads(row["evidence_json"] or "{}"),
+            created_at=row["created_at"] or utc_now_iso(),
+        )
 
     def get_paper(self, paper_id: str) -> Paper | None:
         row = self.conn.execute("select * from papers where paper_id = ?", (paper_id,)).fetchone()

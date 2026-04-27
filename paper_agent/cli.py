@@ -14,6 +14,10 @@ from .parsers import LocalTextParser, MinerUPrecisionParser
 from .research import export_annotation_batch
 from .sources import ArxivSource, OpenReviewSource, SemanticScholarSource
 from .storage import PaperStore
+from .triage import triage_select
+from .repro.github import GitHubLightFetcher
+from .repro.predictor import ReproDifficultyPredictor
+from .recommend import select_topk
 
 
 def main() -> None:
@@ -60,6 +64,16 @@ def main() -> None:
     run_cmd.add_argument("--rank-top", type=int, default=None)
     run_cmd.add_argument("--deep-dive-k", type=int, default=None)
     run_cmd.add_argument("--skip-fetch", action="store_true")
+    run_cmd.add_argument("--triage-enter", type=float, default=None)
+    run_cmd.add_argument("--triage-skip", type=float, default=None)
+    run_cmd.add_argument("--no-triage-judge", action="store_true")
+
+    repro_cmd = sub.add_parser("repro")
+    repro_cmd.add_argument("--paper-id", required=True)
+
+    topk_cmd = sub.add_parser("topk")
+    topk_cmd.add_argument("--date", default=str(date.today()))
+    topk_cmd.add_argument("--k", type=int, default=10)
 
     export_cmd = sub.add_parser("export-annotations")
     export_cmd.add_argument("--output", default=None)
@@ -102,11 +116,38 @@ def main() -> None:
         elif args.cmd == "brief":
             path = cmd_brief(config, store, args.date, args.top)
             print(f"brief: {path}")
+        elif args.cmd == "repro":
+            assessment = cmd_repro(config, store, args.paper_id)
+            print(
+                "repro: "
+                f"overall_risk={assessment.overall_risk:.2f}, "
+                f"risk_score={assessment.risk_score:.1f}, "
+                f"ease_score={assessment.ease_score:.1f}"
+            )
+        elif args.cmd == "topk":
+            items = select_topk(store, config, run_date=args.date, k=args.k)
+            print(f"topk: generated {len(items)} recommendations for {args.date}")
         elif args.cmd == "run":
             fetched = 0 if args.skip_fetch else cmd_fetch(config, store)
             ranked = cmd_rank(config, store, args.rank_top)
-            deep_dive_k = args.deep_dive_k or config.get("ranking.deep_dive_k", 3)
-            top_papers = store.list_ranked(deep_dive_k)
+            # Deep dive selection is controlled by lightweight triage + budget.
+            deep_dive_k = args.deep_dive_k or config.get("triage.deep_dive_budget", config.get("ranking.deep_dive_k", 3))
+            # Optional CLI overrides.
+            if args.triage_enter is not None:
+                config.data.setdefault("triage", {})["enter_threshold"] = float(args.triage_enter)
+            if args.triage_skip is not None:
+                config.data.setdefault("triage", {})["skip_threshold"] = float(args.triage_skip)
+            if args.no_triage_judge:
+                config.data.setdefault("triage", {})["gray_zone_llm_enabled"] = False
+            config.data.setdefault("triage", {})["deep_dive_budget"] = int(deep_dive_k)
+
+            candidate_limit = args.rank_top or int(config.get("ranking.top_k", 10) * 5)
+            candidates = store.list_ranked(candidate_limit)
+            outcome = triage_select(candidates, config=config, store=store)
+            for item in outcome.selected + outcome.skipped:
+                store.upsert_triage(item)
+            top_papers = [(store.get_paper(item.paper_id), store.get_score(item.paper_id)) for item in outcome.selected]
+            top_papers = [(p, s) for p, s in top_papers if p is not None]
             completed = []
             failed = []
             for paper, _ in top_papers:
@@ -114,15 +155,22 @@ def main() -> None:
                     cmd_parse(config, store, paper.paper_id)
                     cmd_analyze(config, store, paper.paper_id)
                     dossier = cmd_paper(config, store, paper.paper_id)
+                    if bool(config.get("repro.enabled", True)):
+                        cmd_repro(config, store, paper.paper_id)
                     completed.append(f"{paper.paper_id} -> {dossier}")
                 except Exception as exc:  # noqa: BLE001
                     failed.append(f"{paper.paper_id}: {exc}")
                     print(f"deep dive skipped for {paper.paper_id}: {exc}")
             brief = cmd_brief(config, store, args.date, None)
+            try:
+                select_topk(store, config, run_date=args.date, k=int(config.get("recommendation.top_k", 10)))
+            except Exception as exc:  # noqa: BLE001
+                print(f"topk skipped: {exc}")
             dashboard = write_dashboard(store, config.workspace)
             print(
                 "run complete: "
                 f"fetched={fetched}, ranked={ranked}, "
+                f"triage_selected={len(outcome.selected)}, triage_skipped={len(outcome.skipped)}, "
                 f"deep_dive_done={len(completed)}, deep_dive_failed={len(failed)}, "
                 f"brief={brief}, dashboard={dashboard}"
             )
@@ -291,6 +339,23 @@ def cmd_analyze(config: Config, store: PaperStore, paper_id: str) -> Path:
     paper = store.get_paper(paper_id)
     if not paper:
         raise ValueError(f"unknown paper: {paper_id}")
+    # Idempotency: if deep report already exists, reuse it.
+    existing_artifacts = store.list_artifacts(paper_id)
+    for item in existing_artifacts:
+        if item.get("artifact_type") == "deep_report":
+            path = Path(str(item.get("path") or ""))
+            if path.exists():
+                return path
+    # Fallback: reuse expected report path if present.
+    safe_id = paper_id.replace(":", "_").replace("/", "_").replace("\\", "_")
+    report_path = config.workspace / "reports" / f"{safe_id}.md"
+    if report_path.exists():
+        if not any(a.get("artifact_type") == "deep_report" for a in existing_artifacts):
+            store.add_artifact(paper.paper_id, "deep_report", report_path)
+        html_path = report_path.with_suffix(".html")
+        if html_path.exists() and not any(a.get("artifact_type") == "deep_report_html" for a in existing_artifacts):
+            store.add_artifact(paper.paper_id, "deep_report_html", html_path)
+        return report_path
     llm = LLMClient(
         LLMConfig(
             provider=config.get("llm.provider", "openai"),
@@ -304,6 +369,7 @@ def cmd_analyze(config: Config, store: PaperStore, paper_id: str) -> Path:
     orchestrator = AnalysisOrchestrator(store, llm, config.workspace / "reports")
     path = orchestrator.analyze(paper)
     html_path = write_html_from_markdown(path)
+    store.add_artifact(paper.paper_id, "deep_report", path)
     store.add_artifact(paper.paper_id, "deep_report_html", html_path)
     return path
 
@@ -319,6 +385,33 @@ def cmd_paper(config: Config, store: PaperStore, paper_id: str, make_html: bool 
         config.workspace / "dossiers",
         make_html=make_html,
     )
+
+
+def cmd_repro(config: Config, store: PaperStore, paper_id: str):
+    paper = store.get_paper(paper_id)
+    if not paper:
+        raise ValueError(f"unknown paper: {paper_id}")
+    parsed = store.get_parsed(paper_id)
+    parsed_text = ""
+    if parsed and parsed.markdown_path:
+        try:
+            parsed_text = Path(parsed.markdown_path).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            parsed_text = ""
+    roles = store.list_role_analysis(paper_id)
+
+    token_env = str(config.get("repro.github_token_env", "GITHUB_TOKEN"))
+    token = config.env("repro.github_token_env") or config.env(token_env)  # tolerate either style
+    timeout = int(config.get("repro.timeout_seconds", 10))
+    fetcher = GitHubLightFetcher(token=token, timeout_seconds=timeout)
+    snapshot = fetcher.fetch_snapshot(
+        paper.code_url,
+        extra_files=ReproDifficultyPredictor.KEY_DEP_FILES,
+    )
+    predictor = ReproDifficultyPredictor()
+    assessment = predictor.assess(paper, parsed_markdown=parsed_text, roles=roles, github=snapshot)
+    store.upsert_repro(assessment)
+    return assessment
 
 
 def cmd_brief(config: Config, store: PaperStore, brief_date: str, top: int | None) -> Path:

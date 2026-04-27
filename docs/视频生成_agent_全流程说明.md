@@ -96,8 +96,8 @@ runs_video_agent/
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml doctor
+```bash
+python -m paper_agent.cli --config config.video_agent.toml doctor
 ```
 
 作用：
@@ -117,8 +117,8 @@ py -m paper_agent.cli --config config.video_agent.toml doctor
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml fetch
+```bash
+python -m paper_agent.cli --config config.video_agent.toml fetch
 ```
 
 这一步现在会先让 Gemini 把主题扩展成更聪明的英文检索计划，例如：
@@ -177,8 +177,8 @@ runs_video_agent/papers.sqlite
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml rank --top 100
+```bash
+python -m paper_agent.cli --config config.video_agent.toml rank --top 100
 ```
 
 排序现在分两层：
@@ -227,8 +227,8 @@ llm_batch_size = 8
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml queue --top 15
+```bash
+python -m paper_agent.cli --config config.video_agent.toml queue --top 15
 ```
 
 本轮 Top 结果包括：
@@ -254,8 +254,8 @@ paper id
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml brief --date 2026-04-24 --top 15
+```bash
+python -m paper_agent.cli --config config.video_agent.toml brief --date 2026-04-24 --top 15
 ```
 
 输出：
@@ -314,9 +314,9 @@ VideoGen-Eval
 
 命令示例：
 
-```powershell
-$env:MINERU_TOKEN="你的 MinerU token"
-py -m paper_agent.cli --config config.video_agent.toml parse --paper-id "arxiv:2604.18564v2"
+```bash
+export MINERU_TOKEN="你的 MinerU token"
+python -m paper_agent.cli --config config.video_agent.toml parse --paper-id "arxiv:2604.18564v2"
 ```
 
 输出：
@@ -335,9 +335,9 @@ runs_video_agent/parsed/<paper_id>/content_list_v2.json
 
 命令示例：
 
-```powershell
-$env:GEMINI_API_KEY="你的 Gemini key"
-py -m paper_agent.cli --config config.video_agent.toml analyze --paper-id "arxiv:2604.18564v2"
+```bash
+export GEMINI_API_KEY="你的 Gemini key"
+python -m paper_agent.cli --config config.video_agent.toml analyze --paper-id "arxiv:2604.18564v2"
 ```
 
 Gemini 会扮演多个中文角色：
@@ -371,8 +371,8 @@ Gemini 会扮演多个中文角色：
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml paper --paper-id "arxiv:2604.18564v2"
+```bash
+python -m paper_agent.cli --config config.video_agent.toml paper --paper-id "arxiv:2604.18564v2"
 ```
 
 输出：
@@ -401,10 +401,10 @@ dossier 会汇总：
 
 命令：
 
-```powershell
-py -m paper_agent.cli --config config.video_agent.toml feedback `
-  --paper-id "arxiv:2604.18564v2" `
-  --signal more-like-this `
+```bash
+python -m paper_agent.cli --config config.video_agent.toml feedback \
+  --paper-id "arxiv:2604.18564v2" \
+  --signal more-like-this \
   --note "视频世界模型和多智能体结合，后续多推荐"
 ```
 

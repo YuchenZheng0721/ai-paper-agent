@@ -20,6 +20,8 @@ def write_paper_dossier(
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{_safe_id(paper.paper_id)}_dossier.md"
     parsed = store.get_parsed(paper.paper_id)
+    triage = store.get_triage(paper.paper_id)
+    repro = store.get_repro(paper.paper_id)
     roles = store.list_role_analysis(paper.paper_id)
     artifacts = store.list_artifacts(paper.paper_id)
     feedback = store.list_feedback(paper.paper_id)
@@ -39,6 +41,14 @@ def write_paper_dossier(
         "## 产品判断",
         "",
         *_score_lines(score),
+        "",
+        "## 轻量筛选决策（Triage）",
+        "",
+        *_triage_lines(triage),
+        "",
+        "## 复现难度预测（Repro）",
+        "",
+        *_repro_lines(repro),
         "",
         "## 摘要",
         "",
@@ -77,6 +87,50 @@ def write_paper_dossier(
         html_path = write_html_from_markdown(path)
         store.add_artifact(paper.paper_id, "paper_dossier_html", html_path)
     return path
+
+
+def _triage_lines(triage: object) -> list[str]:
+    if not triage:
+        return ["- 尚未产生 triage 记录（可能未使用 `run` 或数据库为旧版本）。"]
+    # duck-typing: TriageDecision
+    decision = getattr(triage, "decision", "")
+    score = getattr(triage, "score", 0.0)
+    reasons = getattr(triage, "reasons", []) or []
+    judge_provider = getattr(triage, "judge_provider", "")
+    judge_model = getattr(triage, "judge_model", "")
+    judge_verdict = (getattr(triage, "judge_verdict", "") or "").strip()
+    lines = [
+        f"- 决策：`{decision}`",
+        f"- 参考分数：`{float(score):.1f}`",
+        f"- 理由：{'; '.join(str(x) for x in reasons[:8]) or '暂无'}",
+    ]
+    if judge_provider or judge_model:
+        lines.append(f"- 灰区裁决模型：`{judge_provider}` / `{judge_model}`")
+    if judge_verdict:
+        lines.append("")
+        lines.append("### 灰区裁决原始输出（截断）")
+        lines.append("")
+        lines.append(judge_verdict[:1200])
+    return lines
+
+
+def _repro_lines(repro: object) -> list[str]:
+    if not repro:
+        return ["- 尚未产生复现难度评估（可运行 `paper-agent repro --paper-id ...` 或在 `run` 中启用）。"]
+    overall = float(getattr(repro, "overall_risk", 0.0) or 0.0)
+    risk_score = float(getattr(repro, "risk_score", 0.0) or 0.0)
+    ease_score = float(getattr(repro, "ease_score", 0.0) or 0.0)
+    code = float(getattr(repro, "code_risk", 0.0) or 0.0)
+    data = float(getattr(repro, "data_risk", 0.0) or 0.0)
+    compute = float(getattr(repro, "compute_risk", 0.0) or 0.0)
+    deps = float(getattr(repro, "deps_risk", 0.0) or 0.0)
+    reasons = getattr(repro, "reasons", []) or []
+    return [
+        f"- 总体风险（1-5）：`{overall:.2f}`（越高越难复现）",
+        f"- 风险分（0-100）：`{risk_score:.1f}`；易复现分（0-100）：`{ease_score:.1f}`",
+        f"- 四维：code=`{code:.2f}` data=`{data:.2f}` compute=`{compute:.2f}` deps=`{deps:.2f}`",
+        f"- 关键理由：{'; '.join(str(x) for x in reasons[:8]) or '暂无'}",
+    ]
 
 
 def _score_lines(score: PaperScore | None) -> list[str]:

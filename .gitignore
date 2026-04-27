@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 venv/
 .env
+*.egg-info/
 config.toml
 runs/
 runs_video_agent/
